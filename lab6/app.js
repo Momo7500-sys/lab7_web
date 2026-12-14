@@ -1,78 +1,93 @@
 const express = require('express');
 const path = require('path');
+const db = require('./db'); // Подключаем наш модуль БД
 
 const app = express();
 const PORT = 3000;
 
-// Раздача статических файлов (HTML, CSS, JS, манифест, service worker) из папки public
+// Middleware для чтения JSON в теле запросов (POST, PUT)
+app.use(express.json());
+
+// Раздача статических файлов (если нужно оставить интерфейс из lab6)
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Маршрут для главной страницы
-app.get('/', (req, res) => {
-    res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
+// Вспомогательная функция для проверки корректности даты
+function isValidDate(dateString) {
+    if (!dateString || typeof dateString !== 'string') return false;
+    const timestamp = Date.parse(dateString);
+    return !isNaN(timestamp);
+}
 
-// Маршрут для страницы «О приложении»
-app.get('/about', (req, res) => {
-    res.sendFile(path.join(__dirname, 'public', 'about.html'));
-});
+// 1. GET /api/subscriptions (фильтр ?is_active=true и сортировка по start_date DESC)
+app.get('/api/subscriptions', (req, res) => {
+    const { is_active } = req.query;
+    let filter;
 
-// Базовый словарь слов для генерации текста Lorem Ipsum
-const wordBank = [
-    "lorem", "ipsum", "dolor", "sit", "amet", "consectetur", "adipiscing", "elit",
-    "sed", "do", "eiusmod", "tempor", "incididunt", "ut", "labore", "et", "dolore",
-    "magna", "aliqua", "enim", "ad", "minim", "veniam", "quis", "nostrud",
-    "exercitation", "ullamco", "laboris", "nisi", "aliquip", "ex", "ea", "commodo",
-    "consequat", "duis", "aute", "irure", "in", "reprehenderit", "voluptate",
-    "velit", "esse", "cillum", "eu", "fugiat", "nulla", "pariatur"
-];
-
-// Вариант 19: API генератора Lorem Ipsum
-app.get('/api/lorem', (req, res) => {
-    // Получение query-параметров со значениями по умолчанию (20 слов, 1 параграф)
-    const wordsParam = req.query.words !== undefined ? req.query.words : '20';
-    const paragraphsParam = req.query.paragraphs !== undefined ? req.query.paragraphs : '1';
-
-    // Преобразование параметров в числа
-    const words = Number(wordsParam);
-    const paragraphs = Number(paragraphsParam);
-
-    // Валидация: проверка на положительные целые числа в допустимом диапазоне
-    if (!Number.isInteger(words) || words < 1 || words > 500 ||
-        !Number.isInteger(paragraphs) || paragraphs < 1 || paragraphs > 20
-    ) {
-        return res.status(400).json({
-            error: "Invalid parameters: 'words' (1-500) and 'paragraphs' (1-20) must be positive integers"
-        });
-    }
-
-    // Генерация параграфов и слов
-    const resultParagraphs = [];
-
-    for (let p = 0; p < paragraphs; p++) {
-        const paragraphWords = [];
-        for (let w = 0; w < words; w++) {
-            // Выбор слова из массива по кругу с помощью остатка от деления
-            const word = wordBank[w % wordBank.length];
-            // Первое слово каждого параграфа начинается с заглавной буквы
-            if (w === 0) {
-                paragraphWords.push(word.charAt(0).toUpperCase() + word.slice(1));
-            } else {
-                paragraphWords.push(word);
-            }
+    if (is_active !== undefined) {
+        if (is_active !== 'true' && is_active !== 'false') {
+            return res.status(400).json({ error: "Параметр is_active должен быть true или false" });
         }
-        resultParagraphs.push(paragraphWords.join(' ') + '.');
+        filter = is_active === 'true';
     }
 
-    // Объединение параграфов в единый текст
-    const generatedText = resultParagraphs.join('\n\n');
+    const subscriptions = db.getAllSubscriptions(filter);
+    res.json(subscriptions);
+});
 
-    // Отправка JSON-ответа согласно формату задания
-    res.json({
-        words: words,
-        paragraphs: paragraphs,
-        text: generatedText
-    });
+// 2. POST /api/subscriptions (создание новой подписки)
+app.post('/api/subscriptions', (req, res) => {
+    const { user_id, plan_type, start_date, is_active } = req.body;
+
+    if (!user_id || !plan_type) {
+        return res.status(400).json({ error: "Поля user_id и plan_type обязательны" });
+    }
+
+    // Проверка даты -> при ошибке возвращаем 400
+    if (!isValidDate(start_date)) {
+        return res.status(400).json({ error: "Неверный формат даты start_date" });
+    }
+
+    const activeFlag = is_active !== undefined ? Boolean(is_active) : true;
+    const newSubscription = db.createSubscription(user_id, plan_type, start_date, activeFlag);
+
+    res.status(201).json(newSubscription);
+});
+
+// 3. PUT /api/subscriptions/:id (обновление is_active и установка end_date при деактивации)
+app.put('/api/subscriptions/:id', (req, res) => {
+    const id = Number(req.params.id);
+    const { is_active } = req.body;
+
+    if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: "Некорректный ID" });
+    }
+
+    if (typeof is_active !== 'boolean') {
+        return res.status(400).json({ error: "Поле is_active должно быть boolean (true/false)" });
+    }
+
+    const updated = db.updateSubscriptionStatus(id, is_active);
+    if (!updated) {
+        return res.status(404).json({ error: "Подписка не найдена" });
+    }
+
+    res.json(updated);
+});
+
+// 4. DELETE /api/subscriptions/:id (удаление подписки)
+app.delete('/api/subscriptions/:id', (req, res) => {
+    const id = Number(req.params.id);
+
+    if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: "Некорректный ID" });
+    }
+
+    const deleted = db.deleteSubscription(id);
+    if (!deleted) {
+        return res.status(404).json({ error: "Подписка не найдена" });
+    }
+
+    res.json({ message: "Подписка успешно удалена" });
 });
 
 // Обработка несуществующих маршрутов (ошибка 404)
@@ -80,7 +95,7 @@ app.use((req, res) => {
     res.status(404).json({ error: "Not found" });
 });
 
-// Запуск сервера на указанном порту
+// Запуск сервера
 app.listen(PORT, () => {
     console.log(`Сервер запущен на http://localhost:${PORT}`);
 });

@@ -1,15 +1,20 @@
 {
-    "name": "Генератор Lorem Ipsum — Лаб №6",
-    "short_name": "LoremAPI",
-    "description": "Веб-приложение и API для генерации текста Lorem Ipsum (Вариант 19)",
+    "name": "Историк и реконструктор — Портфолио",
+    "short_name": "Архив Историка",
+    "description": "Веб-приложение историка и реконструктора с офлайн-режимом",
     "start_url": "/",
     "display": "standalone",
-    "background_color": "#f0f2f5",
-    "theme_color": "#0066cc",
+    "background_color": "#faf0e6",
+    "theme_color": "#b83f23",
     "icons": [{
-        "src": "/icon.svg",
-        "sizes": "any",
-        "type": "image/svg+xml",
-        "purpose": "any maskable"
-    }]
+            "src": "/images/icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "/images/icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        }
+    ]
 }
