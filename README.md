@@ -1,33 +1,106 @@
-# Лабораторная работа №6 — Вариант 19
-Тема: Введение в Node.js, базовый сервер на Express и PWA (Генератор Lorem Ipsum)  
-Автор: Майга Мохамед А
+# Лабораторная работа №7: Работа с базой данных (SQLite) и CRUD-операции
 
-## Описание проекта
-Веб-приложение на базе **Node.js** и **Express**, отдающее статические файлы портфолио историка-реконструктора, предоставляющее REST API (включая кастомный генератор *Lorem Ipsum* по варианту 19) и поддерживающее установку как **PWA** с работой в офлайн-режиме через **Service Worker**.
+Вариант 19:Тема «Подписки пользователей» (активность и дата)
+
+REST-подобное API на базе Node.js, Express и SQLite (`better-sqlite3`) для управления подписками пользователей с поддержкой фильтрации, сортировки и валидации дат.
+
+
 
 ## Структура проекта
- `server.js` — сервер на Express с настройкой маршрутов и раздачей статики.
- `package.json` — конфигурация проекта и зависимости (`express`).
- `public/index.html` — главная страница с подключением `manifest.json` и регистрацией Service Worker.
-`public/about.html` — страница с информацией об авторе и проекте.
-`public/style.css` и `public/jscript.js` — стили и клиентский JavaScript.
-`public/manifest.json` — манифест веб-приложения (PWA).
-`public/sw.js` — Service Worker для кеширования ресурсов и офлайн-режима.
- `public/images/` — изображения и иконки приложения (`icon-192.png`, `icon-512.png`).
 
-## Реализованные маршруты
- `GET /` — главная страница приложения.
- `GET /about` — страница «О себе».
- `GET /api/status` — проверка состояния сервера (JSON).
- `GET /api/lorem?words=50&paragraphs=3` — генератор текста *Lorem Ipsum* (по умолчанию `words=20`, `paragraphs=1`; при некорректных параметрах возвращает статус `400`).
+```text
+├── app.js              # Express-сервер, маршруты API, валидация и обработка ошибок
+├── db.js               # Модуль инициализации SQLite и CRUD-функций
+├── subscriptions.db    # Файл базы данных SQLite (создаётся автоматически при запуске)
+├── package.json        # Зависимости и конфигурация проекта
+└── README.md           # Документация проекта
+```
+
 
 ## Установка и запуск
+
 1. Установите зависимости:
    ```bash
    npm install
    ```
+
 2. Запустите сервер:
    ```bash
-   node server.js
+   node app.js
    ```
-3. Откройте в браузере `http://localhost:3000`.
+   Сервер будет доступен по адресу: `http://localhost:3000`
+
+
+## Структура таблицы `subscriptions`
+
+| Поле | Тип SQLite | Описание |
+| :--- | :--- | :--- |
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Уникальный идентификатор подписки |
+| `user_id` | `INTEGER NOT NULL` | Идентификатор пользователя |
+| `plan_type` | `TEXT NOT NULL` | Тип тарифного плана (например, `basic`, `pro`) |
+| `start_date` | `TEXT NOT NULL` | Дата начала подписки (формат ISO 8601) |
+| `is_active` | `INTEGER DEFAULT 1` | Статус активности (`1` — активна, `0` — неактивна) |
+| `end_date` | `TEXT DEFAULT NULL` | Дата деактивации (заполняется автоматически при `is_active = false`) |
+
+---
+
+## Доступные маршруты (API Endpoints)
+
+### 1. Получить список подписок
+Метод и URL: `GET /api/subscriptions`
+Query-параметры:
+   `?is_active=true` или `?is_active=false` — фильтрация по активности подписки (необязательный).
+Логика: Возвращает массив подписок, отсортированный по `start_date DESC` (новые сверху).
+
+### 2. Создать новую подписку
+Метод и URL: `POST /api/subscriptions`
+ело запроса (JSON):
+  ```json
+  {
+    "user_id": 1,
+    "plan_type": "pro",
+    "start_date": "2026-12-14",
+    "is_active": true
+  }
+  ```
+Валидация и ответы:
+`201 Created` — возвращает созданный объект подписки.
+`400 Bad Request` — если отсутствуют обязательные поля или `start_date` имеет некорректный формат.
+
+### 3. Обновить статус активности подписки
+Метод и URL: `PUT /api/subscriptions/:id`
+Тело запроса (JSON):
+  ```json
+  {
+    "is_active": false
+  }
+  ```
+Логика: При деактивации (`is_active: false`) автоматически записывает текущую дату и время в поле `end_date`.
+Ответы:
+   `200 OK` — возвращает обновлённую подписку.
+   `400 Bad Request` — некорректный ID или тип поля `is_active`.
+   `404 Not Found` — подписка с указанным `id` не найдена.
+
+### 4. Удалить подписку
+Метод и URL:`DELETE /api/subscriptions/:id`
+Ответы:
+   `200 OK` — подписка успешно удалена.
+   `404 Not Found` — подписка с указанным `id` не найдена.
+
+
+
+## Примеры тестирования (PowerShell)
+
+```powershell
+# Создание подписки
+Invoke-RestMethod -Uri "http://localhost:3000/api/subscriptions" -Method Post -ContentType "application/json" -Body '{"user_id": 1, "plan_type": "pro", "start_date": "2026-12-14"}'
+
+# Получение только активных подписок
+Invoke-RestMethod -Uri "http://localhost:3000/api/subscriptions?is_active=true" -Method Get
+
+# Деактивация подписки (устанавливает end_date)
+Invoke-RestMethod -Uri "http://localhost:3000/api/subscriptions/1" -Method Put -ContentType "application/json" -Body '{"is_active": false}'
+
+# Удаление подписки
+Invoke-RestMethod -Uri "http://localhost:3000/api/subscriptions/1" -Method Delete
+```
